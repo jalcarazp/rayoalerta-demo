@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Alerta temprana de rayos con datos del satélite GOES-19">
+  <title>RayoAlerta</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+  <header class="encabezado">
+    <h1 class="titulo">⚡ RayoAlerta <span class="insignia-demo">Demo · 29 nov 2026</span></h1>
+    <nav class="pestanas" role="tablist" aria-label="Secciones">
+      <button type="button" role="tab" data-pestana="vivo" aria-selected="true">Mapa en vivo</button>
+      <button type="button" role="tab" data-pestana="historial" aria-selected="false">Historial</button>
+      <button type="button" role="tab" data-pestana="repeticion" aria-selected="false">Repetición</button>
+      <button type="button" role="tab" data-pestana="fisica" aria-selected="false">Física</button>
+    </nav>
+  </header>
+
+  <main class="contenido">
+    <div id="mapa" class="mapa" aria-label="Mapa de rayos"></div>
+
+    <aside class="panel">
+      <p id="aviso" class="aviso" role="alert" hidden></p>
+
+      <section id="semaforo" class="semaforo" data-nivel="NINGUNO" aria-live="polite">
+        <div class="semaforo-luces" aria-hidden="true">
+          <span class="luz luz-roja"></span>
+          <span class="luz luz-amarilla"></span>
+          <span class="luz luz-verde"></span>
+        </div>
+        <div>
+          <p id="semaforo-nivel" class="semaforo-nivel">Sin punto</p>
+          <p id="semaforo-mensaje" class="semaforo-mensaje"></p>
+          <p id="semaforo-detalle" class="semaforo-detalle"></p>
+          <p id="semaforo-campo" class="semaforo-campo"></p>
+        </div>
+      </section>
+
+      <div id="bloque-punto" class="punto">
+        <p id="punto-texto">Buscando tu ubicación…</p>
+        <button type="button" id="boton-gps" class="boton boton-secundario">📍 Usar mi ubicación</button>
+      </div>
+
+      <section id="panel-vivo" class="panel-pestana">
+        <p>Rayos de los últimos <span id="vivo-ventana">30</span> minutos en la zona: <strong id="vivo-conteo">–</strong></p>
+        <p class="nota">Último dato del satélite: <span id="vivo-hora">–</span></p>
+        <ul class="leyenda">
+          <li><span class="muestra muestra-rayo"></span> Rayo reciente</li>
+          <li><span class="muestra muestra-rayo muestra-vieja"></span> Rayo de hace casi <span id="leyenda-ventana">30</span> min</li>
+          <li><span class="muestra muestra-anillo-rojo"></span> <span id="leyenda-peligro">10 km: peligro</span></li>
+          <li><span class="muestra muestra-anillo-amarillo"></span> <span id="leyenda-precaucion">20 km: precaución</span></li>
+          <li><span class="muestra muestra-zona"></span> Zona vigilada (Colombia continental)</li>
+        </ul>
+      </section>
+
+      <section id="panel-historial" class="panel-pestana" hidden>
+        <h2>Historial del punto</h2>
+        <p id="historial-total">–</p>
+        <h3>Rayos por mes</h3>
+        <div id="barras-mes" class="barras"></div>
+        <h3>Rayos por hora del día</h3>
+        <div id="barras-hora" class="barras barras-hora"></div>
+        <p class="nota" id="historial-nota"></p>
+      </section>
+
+      <section id="panel-repeticion" class="panel-pestana" hidden>
+        <h2>Repetir una tormenta</h2>
+        <div class="rango">
+          <label>Desde <input type="datetime-local" id="rep-desde"></label>
+          <label>Hasta <input type="datetime-local" id="rep-hasta"></label>
+        </div>
+        <div class="botones">
+          <button type="button" id="rep-importar" class="boton boton-secundario">Importar (máx. 3 h)</button>
+          <button type="button" id="rep-cargar" class="boton">Cargar</button>
+        </div>
+        <p id="rep-estado" class="nota"></p>
+        <div class="botones">
+          <button type="button" id="rep-reproducir" class="boton" disabled>▶ Reproducir ×60</button>
+          <button type="button" id="rep-reiniciar" class="boton boton-secundario" disabled>⟲ Reiniciar</button>
+        </div>
+        <p>Hora de la tormenta: <strong id="rep-hora">–</strong></p>
+        <progress id="rep-progreso" class="progreso" max="1" value="0"></progress>
+      </section>
+
+      <section id="panel-fisica" class="panel-pestana fisica" hidden>
+        <div class="laboratorio">
+          <p class="etiqueta-seccion">Laboratorio</p>
+          <h2>El campo eléctrico bajo una tormenta</h2>
+          <svg class="escena" viewBox="0 0 640 280" role="img"
+               aria-label="La nube con carga −Q a una altura h, el suelo conductor con potencial cero, la carga imagen +Q y el campo E en el punto P, a una distancia d">
+            <defs>
+              <linearGradient id="cielo" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#1e293b"/>
+                <stop offset="1" stop-color="#0f172a"/>
+              </linearGradient>
+              <marker id="punta-campo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4"
+                      orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="#f59e0b"/>
+              </marker>
+              <marker id="punta-medida" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6"
+                      orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+              </marker>
+            </defs>
+            <rect width="640" height="160" fill="url(#cielo)"/>
+            <rect y="160" width="640" height="120" fill="#0b1220"/>
+            <g fill="#475569">
+              <ellipse cx="120" cy="52" rx="82" ry="24"/>
+              <circle cx="92" cy="38" r="22"/>
+              <circle cx="136" cy="30" r="27"/>
+            </g>
+            <text x="214" y="40" class="escena-texto">nube de tormenta</text>
+            <line x1="120" y1="74" x2="120" y2="160" class="escena-guia"/>
+            <line x1="120" y1="160" x2="120" y2="246" class="escena-guia escena-tenue"/>
+            <text x="128" y="106" class="escena-texto escena-italica">h</text>
+            <text x="128" y="210" class="escena-texto escena-italica escena-tenue">h</text>
+            <line id="escena-linea-nube" x1="120" y1="62" x2="200" y2="160" class="escena-rayo"/>
+            <line id="escena-linea-imagen" x1="120" y1="258" x2="200" y2="160" class="escena-rayo escena-tenue"/>
+            <circle cx="120" cy="62" r="13" fill="#3b82f6"/>
+            <text x="120" y="66" text-anchor="middle" class="escena-signo">−Q</text>
+            <circle cx="120" cy="258" r="13" fill="none" stroke="#f87171" stroke-width="2" stroke-dasharray="3 3"/>
+            <text x="120" y="262" text-anchor="middle" class="escena-signo escena-imagen">+Q</text>
+            <text x="142" y="262" class="escena-texto escena-imagen">carga imagen</text>
+            <line x1="0" y1="160" x2="640" y2="160" stroke="#22c55e" stroke-width="3"/>
+            <text x="632" y="206" text-anchor="end" class="escena-texto escena-suelo">suelo conductor · V = 0</text>
+            <line id="escena-d" x1="124" y1="148" x2="196" y2="148" class="escena-medida"
+                  marker-start="url(#punta-medida)" marker-end="url(#punta-medida)"/>
+            <text id="escena-d-texto" x="160" y="141" text-anchor="middle" class="escena-texto">d = 5 km</text>
+            <line id="escena-campo" x1="200" y1="160" x2="200" y2="96" stroke="#f59e0b" stroke-width="4"
+                  marker-end="url(#punta-campo)"/>
+            <text id="escena-e-texto" x="208" y="108" class="escena-texto escena-e">E</text>
+            <circle id="escena-p" cx="200" cy="160" r="6" fill="#f8fafc"/>
+            <text id="escena-p-texto" x="200" y="182" text-anchor="middle" class="escena-texto">P</text>
+          </svg>
+
+          <div class="controles">
+            <label>Distancia del punto P a la nube <output id="calc-distancia-valor">5 km</output>
+              <input type="range" id="calc-distancia" min="0" max="30" step="0.5" value="5">
+            </label>
+            <label>Carga de la nube Q
+              <span class="control-numero"><input type="number" id="calc-carga" min="1" max="1000" step="1" value="20"> C</span>
+            </label>
+            <label>Altura h
+              <span class="control-numero"><input type="number" id="calc-altura" min="0.5" max="20" step="0.5" value="5"> km</span>
+            </label>
+          </div>
+
+          <div class="resultados">
+            <div class="resultado">
+              <span id="calc-campo" class="resultado-valor">–</span>
+              <span class="resultado-unidad">V/m de campo estimado en el suelo</span>
+            </div>
+            <div class="resultado">
+              <span id="calc-veces" class="resultado-valor">–</span>
+              <span class="resultado-unidad">veces el de un día despejado</span>
+            </div>
+            <div class="resultado">
+              <span id="calc-sigma" class="resultado-valor">–</span>
+              <span class="resultado-unidad">C/m² de carga inducida</span>
+            </div>
+          </div>
+
+          <svg class="curva" viewBox="0 0 640 190" role="img" aria-label="Campo eléctrico en el suelo según la distancia a la nube">
+            <path id="curva-area" class="curva-area" d=""/>
+            <line x1="80" y1="128" x2="620" y2="128" class="curva-eje"/>
+            <line x1="80" y1="32" x2="80" y2="128" class="curva-eje"/>
+            <path id="curva-linea" class="curva-linea" d=""/>
+            <line id="curva-guia" class="curva-guia" x1="170" y1="32" x2="170" y2="128"/>
+            <circle id="curva-punto" class="curva-punto" cx="170" cy="128" r="5"/>
+            <text id="curva-maximo" x="88" y="24" class="curva-texto">–</text>
+            <text x="74" y="131" text-anchor="end" class="curva-texto">0</text>
+            <text x="80" y="152" text-anchor="middle" class="curva-texto">0</text>
+            <text x="170" y="152" text-anchor="middle" class="curva-texto">5</text>
+            <text x="260" y="152" text-anchor="middle" class="curva-texto">10</text>
+            <text x="350" y="152" text-anchor="middle" class="curva-texto">15</text>
+            <text x="440" y="152" text-anchor="middle" class="curva-texto">20</text>
+            <text x="530" y="152" text-anchor="middle" class="curva-texto">25</text>
+            <text x="620" y="152" text-anchor="middle" class="curva-texto">30</text>
+            <text x="350" y="182" text-anchor="middle" class="curva-texto">distancia horizontal a la nube (km)</text>
+          </svg>
+
+          <div class="formulas">
+            <div class="formula-tarjeta">
+              <span class="formula-ley">Coulomb y superposición</span>
+              <span class="formula-texto">E = 2kQh / (h² + d²)<sup>3/2</sup></span>
+            </div>
+            <div class="formula-tarjeta">
+              <span class="formula-ley">Superficie equipotencial</span>
+              <span class="formula-texto">suelo con V = 0 → carga imagen +Q</span>
+            </div>
+            <div class="formula-tarjeta">
+              <span class="formula-ley">Ley de Gauss</span>
+              <span class="formula-texto">σ = ε₀ · E</span>
+            </div>
+          </div>
+        </div>
+
+        <h2 class="titulo-leyes">Cinco leyes detrás de cada consejo</h2>
+        <ol id="recomendaciones" class="leyes"></ol>
+      </section>
+    </aside>
+  </main>
+
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="datos-demo.js"></script>
+  <script src="servidor-demo.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
